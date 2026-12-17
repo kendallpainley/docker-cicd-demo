@@ -1,5 +1,6 @@
 const express = require('express');
 const { pool } = require('./db');
+const rateLimit = require('express-rate-limit');
 
 const app = express();
 app.disable('x-powered-by');
@@ -17,6 +18,15 @@ app.get('/', (req, res) => {
 app.get('/health', (req, res) => {
     res.json({ status: 'ok' });
 });
+
+const notesLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 100,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+});
+
+app.use(notesLimiter);
 
 app.get('/notes', async (req, res) => {
     const result = await pool.query(
