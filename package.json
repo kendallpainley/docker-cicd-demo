@@ -5,9 +5,12 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test"
+    "test": "node --test test/app.test.js",
+    "test:integration": "node --env-file-if-exists=.env --test test/notes.test.js"
   },
   "dependencies": {
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.6",
+    "pg": "^8.23.1"
   }
 }

@@ -24,9 +24,44 @@ jobs:
       - run: npm ci
 
       - run: npm test
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_USER: notes
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: notes
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U notes -d notes"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: notes
+      PGPASSWORD: ci-only-password
+      PGDATABASE: notes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run test:integration
 
   build-scan:
-    needs: test
+    needs: [test, integration]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -80,17 +115,35 @@ jobs:
 
       - name: Smoke test
         run: |
-          docker run -d --rm -p 3000:3000 --name smoke docker-cicd-demo:${{ github.sha }}
-          for i in $(seq 1 10); do
+          docker network create smoke
+          docker run -d --rm --network smoke --name smoke-db \
+            -e POSTGRES_USER=notes \
+            -e POSTGRES_PASSWORD=smoke-only \
+            -e POSTGRES_DB=notes \
+            postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+          for i in $(seq 1 30); do
+            docker exec smoke-db pg_isready -U notes -d notes && break
+            sleep 1
+          done
+          docker run -d --network smoke -p 3000:3000 --name smoke \
+          -e PGHOST=smoke-db \
+            -e PGUSER=notes \
+            -e PGPASSWORD=smoke-only \
+            -e PGDATABASE=notes \
+            docker-cicd-demo:${{ github.sha }}
+          for i in $(seq 1 15); do
             if curl -fsS http://localhost:3000/health; then
-              docker stop smoke
+              curl -fsS -X POST http://localhost:3000/notes \
+                -H "Content-Type: application/json" \
+                -d '{"title":"smoke"}'
+              curl -fsS http://localhost:3000/notes | grep -q '"title":"smoke"'
+              echo "Smoke test passed"
               exit 0
             fi
             sleep 1
           done
-          echo "Container never became healthy"
+          echo "App never became healthy"
           docker logs smoke
-          docker stop smoke
           exit 1
 
       - name: Log in to GHCR
