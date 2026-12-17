@@ -24,3 +24,29 @@ jobs:
       - run: npm ci
 
       - run: npm test
+
+  build-scan:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build -t docker-cicd-demo:${{ github.sha }} .
+
+      - name: Smoke test
+        run: |
+          docker run -d --rm -p 3000:3000 --name smoke docker-cicd-demo:${{ github.sha }}
+          for i in $(seq 1 10); do
+            if curl -fsS http://localhost:3000/health; then
+              docker stop smoke
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Container never became healthy"
+          docker logs smoke
+          docker stop smoke
+          exit 1
