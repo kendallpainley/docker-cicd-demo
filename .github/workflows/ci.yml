@@ -28,6 +28,9 @@ jobs:
   build-scan:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,10 +39,31 @@ jobs:
       - name: Build image
         run: docker build -t docker-cicd-demo:${{ github.sha }} .
 
-      - name: Scan image with Trivy
+      - name: Trivy report (SARIF)
         run: |
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$HOME/.cache/trivy":/root/.cache/trivy \
+            -v "$PWD":/work \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image \
+            --severity MEDIUM,HIGH,CRITICAL \
+            --format sarif \
+            --output /work/trivy-image.sarif \
+            --no-progress \
+            docker-cicd-demo:${{ github.sha }}
+
+      - name: Upload report to Security tab
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+      - name: Trivy gate (fail on fixable HIGH/CRITICAL)
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$HOME/.cache/trivy":/root/.cache/trivy \
             aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             image \
             --severity HIGH,CRITICAL \
